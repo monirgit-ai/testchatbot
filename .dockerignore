@@ -1,0 +1,48 @@
+# Dependencies
+node_modules
+**/node_modules
+
+# Build outputs
+.next
+**/.next
+dist
+**/dist
+.turbo
+**/.turbo
+
+# Development
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# IDE
+.idea
+.vscode
+*.swp
+*.swo
+
+# Git
+.git
+.gitignore
+
+# Docker
+Dockerfile*
+docker-compose*.yml
+.dockerignore
+
+# Environment (will be injected at runtime)
+.env
+.env.*
+!.env.example
+
+# Testing
+coverage
+**/.coverage
+
+# Misc
+README.md
+*.md
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!turbo.json
