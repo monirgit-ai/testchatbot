@@ -1,0 +1,91 @@
+# syntax=docker/dockerfile:1
+
+# Multi-stage Dockerfile for Next.js apps in Turborepo
+# Usage: docker build --build-arg APP=customer -f docker/Dockerfile.nextjs -t app .
+
+ARG NODE_VERSION=22
+ARG APP=customer
+
+# ============================================
+# Stage 1: Base image with pnpm
+# ============================================
+FROM node:${NODE_VERSION}-alpine AS base
+ENV PNPM_HOME="/pnpm"
+ENV PATH="$PNPM_HOME:$PATH"
+RUN corepack enable && corepack prepare pnpm@9.0.0 --activate
+
+# ============================================
+# Stage 2: Prune the monorepo for the target app
+# ============================================
+FROM base AS pruner
+WORKDIR /app
+RUN pnpm add -g turbo
+
+COPY . .
+
+ARG APP
+RUN turbo prune @repo/${APP} --docker
+
+# ============================================
+# Stage 3: Install dependencies
+# ============================================
+FROM base AS installer
+WORKDIR /app
+
+# Copy pruned package files
+COPY --from=pruner /app/out/json/ .
+COPY --from=pruner /app/out/pnpm-lock.yaml ./pnpm-lock.yaml
+COPY --from=pruner /app/out/pnpm-workspace.yaml ./pnpm-workspace.yaml
+
+# Install dependencies
+RUN pnpm install --frozen-lockfile
+
+# ============================================
+# Stage 4: Build the application
+# ============================================
+FROM base AS builder
+WORKDIR /app
+
+COPY --from=installer /app/ .
+COPY --from=pruner /app/out/full/ .
+
+ARG APP
+
+# Generate Prisma client
+RUN pnpm --filter @repo/database db:generate
+
+# Build the target app
+RUN pnpm turbo build --filter=@repo/${APP}
+
+# ============================================
+# Stage 5: Production runner
+# ============================================
+FROM node:${NODE_VERSION}-alpine AS runner
+WORKDIR /app
+
+ENV NODE_ENV=production
+
+# Create non-root user
+RUN addgroup --system --gid 1001 nodejs && \
+    adduser --system --uid 1001 nextjs
+
+ARG APP
+
+# Copy standalone build output (includes node_modules)
+COPY --from=builder --chown=nextjs:nodejs /app/apps/${APP}/.next/standalone ./
+COPY --from=builder --chown=nextjs:nodejs /app/apps/${APP}/.next/static ./apps/${APP}/.next/static
+COPY --from=builder --chown=nextjs:nodejs /app/apps/${APP}/public ./apps/${APP}/public
+
+# Set APP_NAME env for runtime
+ENV APP_NAME=${APP}
+
+USER nextjs
+
+# Expose the port (will be overridden in stack)
+EXPOSE 3000
+
+ENV PORT=3000
+ENV HOSTNAME="0.0.0.0"
+
+# Start the server from its original location (shell form to use ENV)
+CMD node apps/${APP_NAME}/server.js

@@ -1,0 +1,80 @@
+# syntax=docker/dockerfile:1
+
+# Multi-stage Dockerfile for Mastra chatbot
+# Usage: docker build -f docker/Dockerfile.mastra -t chatbot .
+
+ARG NODE_VERSION=22.13
+
+# ============================================
+# Stage 1: Base image with pnpm
+# ============================================
+FROM node:${NODE_VERSION}-alpine AS base
+ENV PNPM_HOME="/pnpm"
+ENV PATH="$PNPM_HOME:$PATH"
+RUN corepack enable && corepack prepare pnpm@9.0.0 --activate
+
+# ============================================
+# Stage 2: Prune the monorepo for chatbot
+# ============================================
+FROM base AS pruner
+WORKDIR /app
+RUN pnpm add -g turbo
+
+COPY . .
+
+RUN turbo prune @repo/chatbot --docker
+
+# ============================================
+# Stage 3: Install dependencies
+# ============================================
+FROM base AS installer
+WORKDIR /app
+
+# Copy pruned package files
+COPY --from=pruner /app/out/json/ .
+COPY --from=pruner /app/out/pnpm-lock.yaml ./pnpm-lock.yaml
+COPY --from=pruner /app/out/pnpm-workspace.yaml ./pnpm-workspace.yaml
+
+# Install dependencies
+RUN pnpm install --frozen-lockfile
+
+# ============================================
+# Stage 4: Build the application
+# ============================================
+FROM base AS builder
+WORKDIR /app
+
+COPY --from=installer /app/ .
+COPY --from=pruner /app/out/full/ .
+
+# Generate Prisma client
+RUN pnpm --filter @repo/database db:generate
+
+# Build the chatbot
+RUN pnpm turbo build --filter=@repo/chatbot
+
+# ============================================
+# Stage 5: Production runner
+# ============================================
+FROM node:${NODE_VERSION}-alpine AS runner
+WORKDIR /app
+
+ENV NODE_ENV=production
+
+# Create non-root user
+RUN addgroup --system --gid 1001 nodejs && \
+    adduser --system --uid 1001 mastra
+
+# Copy the built application
+COPY --from=builder --chown=mastra:nodejs /app/apps/chatbot/.mastra ./
+COPY --from=builder --chown=mastra:nodejs /app/node_modules ./node_modules
+
+USER mastra
+
+# Expose the port
+EXPOSE 4111
+
+ENV PORT=4111
+
+# Start the server
+CMD ["node", "output/index.mjs"]

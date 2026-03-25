@@ -1,0 +1,62 @@
+version: "3.8"
+
+services:
+  nginx:
+    image: ghcr.io/lukasklose1984/omina/nginx:latest
+    description: Reverse Proxy
+    ports:
+      - "80:80"
+    depends_on:
+      - customer
+      - partner
+      - admin
+      - chatbot
+    restart: unless-stopped
+
+  customer:
+    image: ghcr.io/lukasklose1984/omina/customer:latest
+    description: Customer Frontend
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: "${DATABASE_URL}"
+      AUTH_SECRET: "${AUTH_SECRET}"
+      NEXT_PUBLIC_BASE_PATH: /app
+      CHATBOT_URL: http://chatbot:4111
+    ports:
+      - "3000/tcp"
+    restart: unless-stopped
+
+  partner:
+    image: ghcr.io/lukasklose1984/omina/partner:latest
+    description: Partner Dashboard
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: "${DATABASE_URL}"
+      AUTH_SECRET: "${AUTH_SECRET}"
+      NEXT_PUBLIC_BASE_PATH: /crm
+    ports:
+      - "3000/tcp"
+    restart: unless-stopped
+
+  admin:
+    image: ghcr.io/lukasklose1984/omina/admin:latest
+    description: Admin Dashboard
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: "${DATABASE_URL}"
+      AUTH_SECRET: "${AUTH_SECRET}"
+      NEXT_PUBLIC_BASE_PATH: /admin
+    ports:
+      - "3000/tcp"
+    restart: unless-stopped
+
+  chatbot:
+    image: ghcr.io/lukasklose1984/omina/chatbot:latest
+    description: Chatbot API
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: "${DATABASE_URL}"
+      OPENAI_API_KEY: "${OPENAI_API_KEY}"
+    ports:
+      - "4111/tcp"
+    restart: unless-stopped
